@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#14251f">
+<title>Campus Legacy — Mobile Prototype</title>
+<style>
+:root{--ink:#f5f3e9;--muted:#b8c7bb;--panel:rgba(17,31,27,.91);--line:rgba(255,255,255,.13);--gold:#e9c477}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#182a24;color:var(--ink);font-family:system-ui,-apple-system,Segoe UI,sans-serif;touch-action:none}
+#game{position:fixed;inset:0}canvas{display:block;width:100%;height:100%;touch-action:none}
+.top{position:fixed;top:env(safe-area-inset-top,0px);left:0;right:0;padding:12px 14px;display:flex;justify-content:space-between;gap:8px;pointer-events:none}
+.brand,.stats,.bottom,.panel{background:var(--panel);border:1px solid var(--line);backdrop-filter:blur(12px);box-shadow:0 8px 28px #0004}
+.brand{border-radius:14px;padding:8px 12px;font-weight:800;letter-spacing:.3px;font-size:14px}
+.stats{border-radius:14px;padding:8px 12px;font-size:11px;line-height:1.45;text-align:right;color:var(--muted)}
+.stats b{color:var(--ink);font-size:13px}
+.bottom{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom,0px));border-radius:18px;padding:9px;display:grid;grid-template-columns:repeat(4,1fr);gap:7px}
+button{border:1px solid var(--line);border-radius:12px;background:#263d34;color:var(--ink);font:600 12px system-ui;padding:11px 5px;min-height:48px}
+button:active{transform:scale(.97);background:#385447}button.active{border-color:var(--gold);color:var(--gold)}
+.panel{position:fixed;left:12px;right:12px;bottom:calc(82px + env(safe-area-inset-bottom,0px));max-height:42vh;overflow:auto;border-radius:18px;padding:14px;display:none}
+.panel.show{display:block}.panel h2{font-size:16px;margin:0 0 5px}.panel p{font-size:12px;color:var(--muted);margin:4px 0 12px;line-height:1.45}
+.panel .actions{display:flex;gap:8px;flex-wrap:wrap}.panel button{flex:1}
+.hint{position:fixed;top:75px;left:50%;transform:translateX(-50%);background:#10221dcc;border:1px solid var(--line);padding:7px 11px;border-radius:20px;font-size:10px;color:#d7e1d8;white-space:nowrap;pointer-events:none}
+.toast{position:fixed;top:115px;left:50%;transform:translate(-50%,-8px);opacity:0;background:#f2e2b9;color:#27352d;padding:9px 14px;border-radius:12px;font-size:12px;font-weight:700;transition:.2s;pointer-events:none}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+@media(min-width:700px){.bottom{left:50%;right:auto;width:460px;transform:translateX(-50%)}.panel{left:50%;right:auto;width:460px;transform:translateX(-50%)}}
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div class="top">
+ <div class="brand">🏛️ CAMPUS LEGACY <span style="color:var(--gold)">•</span> PROTOTYPE</div>
+ <div class="stats">CASH <b id="cash">₹12.0 Cr</b><br>STUDENTS <b id="students">420</b><br>DAY <b id="day">01 / 05</b></div>
+</div>
+<div class="hint">Drag to move · Pinch to zoom · Two fingers to rotate · Tap a building</div>
+<div class="toast" id="toast"></div>
+<section class="panel" id="panel">
+ <h2 id="panelTitle">Campus building</h2><p id="panelText">Select a building to inspect it.</p>
+ <div class="actions" id="panelActions"></div>
+</section>
+<nav class="bottom">
+ <button id="buildBtn">🏗️ Build</button><button id="campusBtn">🌳 Campus</button><button id="financeBtn">₹ Finance</button><button id="timeBtn">⏩ Next day</button>
+</nav>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+const host=document.querySelector('#game');
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x9eb6a7);scene.fog=new THREE.Fog(0x9eb6a7,70,145);
+const camera=new THREE.PerspectiveCamera(35,innerWidth/innerHeight,.1,250);
+camera.position.set(48,55,62);
+const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;host.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xe8f2e9,0x566b59,2.0));
+const sun=new THREE.DirectionalLight(0xfff0d2,2.6);sun.position.set(-35,65,25);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);sun.shadow.camera.left=-65;sun.shadow.camera.right=65;sun.shadow.camera.top=65;sun.shadow.camera.bottom=-65;scene.add(sun);
+const campus=new THREE.Group();scene.add(campus);
+const mat=(c,r=.9)=>new THREE.MeshStandardMaterial({color:c,roughness:r});
+const grass=mat(0x63845e),path=mat(0xd7c8a5),stone=mat(0xaaa99d),roof=mat(0x765044),wall=mat(0xe7ddc8),glass=mat(0x8bb7bd,.35),dark=mat(0x4c5b55),water=mat(0x4b9ca2,.25);
+function box(parent,x,y,z,w,h,d,m){const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y+h/2,z);o.castShadow=true;o.receiveShadow=true;parent.add(o);return o}
+box(campus,0,-.8,0,100,1,100,grass);
+// boundary and central avenue
+const avenue=box(campus,0,-.25,5,7,.12,82,path);avenue.castShadow=false;
+box(campus,0,-.2,-18,54,.1,5,path);
+box(campus,0,-.2,24,52,.1,5,path);
+// campus entrance gate
+box(campus,0,0,47,15,4,1.1,stone);box(campus,-6,0,47,1,5,1.5,roof);box(campus,6,0,47,1,5,1.5,roof);
+function tree(x,z,s=1){const g=new THREE.Group();g.position.set(x,0,z);campus.add(g);const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.18*s,.25*s,1.6*s,7),mat(0x76563b));trunk.position.y=.8*s;g.add(trunk);const crown=new THREE.Mesh(new THREE.SphereGeometry(1.15*s,9,7),mat([0x3f704d,0x4f8051,0x668c55][Math.floor(Math.random()*3)]));crown.position.y=2*s;crown.scale.set(1,1.05,.9);crown.castShadow=true;g.add(crown)}
+for(let i=0;i<95;i++){let x=(Math.random()-.5)*88,z=(Math.random()-.5)*86;if(Math.abs(x)<10&&Math.abs(z)<38)continue;tree(x,z,.65+Math.random()*.45)}
+// pond
+const pond=new THREE.Mesh(new THREE.CylinderGeometry(7,7,0.35,32),water);pond.position.set(-31,-.35,20);pond.receiveShadow=true;campus.add(pond);
+const rim=new THREE.Mesh(new THREE.TorusGeometry(7,.45,6,32),stone);rim.rotation.x=Math.PI/2;rim.position.set(-31,-.08,20);campus.add(rim);
+// building construction, all buildings are clickable
+const buildings=[];
+function building(name,x,z,w,d,h,kind,desc){
+ const group=new THREE.Group();group.position.set(x,0,z);campus.add(group);
+ const base=box(group,0,0,0,w,.65,d,stone);base.position.y=.33;
+ box(group,0,.65,0,w,h,d,kind==='admin'?wall:kind==='library'?mat(0xd9c6a7):wall);
+ // roof form
+ const r=new THREE.Mesh(new THREE.ConeGeometry(Math.max(w,d)*.72,Math.max(2,h*.38),4),kind==='stem'?mat(0x476f7a):roof);r.rotation.y=Math.PI/4;r.position.set(0,.65+h+Math.max(1,h*.19),0);r.scale.set(1,.65,1);r.castShadow=true;group.add(r);
+ // windows
+ for(let xx=-w*.34;xx<=w*.34;xx+=w*.34)for(let yy=1.7;yy<h;yy+=2.1){let win=box(group,xx,yy, d/2+.025,.8,.9,.08,glass);win.castShadow=false}
+ const label=box(group,0,.66+h,0,.18,.18,.18,mat(0xe6c36e));label.visible=false;
+ group.userData={name,desc,kind,level:1,baseCost:kind==='admin'?0.8:kind==='library'?1.2:kind==='stem'?1.8:1.0};
+ buildings.push(group);return group;
+}
+building('Administrative Block',-17,37,13,8,5,'admin','Admissions, administration and campus operations.'); 
+building('Victorian Main Hall',0,18,21,13,8,'main','The heart of the school, with a welcoming Victorian-inspired design.');
+building('Central Library',19,-5,13,10,6,'library','A quiet learning centre with room to grow.');
+building('STEM & Innovation Centre',-18,-12,15,11,7,'stem','Science, technology, engineering and mathematics facilities.');
+building('Academic Wing',18,25,15,10,6,'academic','Teaching spaces for the first stage of campus operations.');
+// paths to buildings
+for(const [x,z] of [[-17,37],[0,18],[19,-5],[-18,-12],[18,25]]){let p=box(campus,x/2,-.18,z/2,2,.08,Math.abs(z-5)+8,path);p.rotation.y=.0;p.castShadow=false}
+// student dots walking around
+const people=[];const personMat=mat(0x344e73);
+for(let i=0;i<34;i++){const p=new THREE.Mesh(new THREE.CapsuleGeometry(.18,.48,3,5),mat([0x314c75,0x9b654b,0xeee2c8,0x476b54][i%4]));p.position.set((Math.random()-.5)*40,.45,(Math.random()-.5)*48);p.castShadow=true;campus.add(p);people.push({mesh:p,phase:Math.random()*6,speed:.3+Math.random()*.35,origin:p.position.clone()})}
+function fit(){camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)}addEventListener('resize',fit);
+let target=new THREE.Vector3(0,0,0),distance=93,azimuth=.66,polar=.72;
+function updateCamera(){polar=Math.max(.48,Math.min(1.02,polar));distance=Math.max(48,Math.min(125,distance));camera.position.set(target.x+distance*Math.sin(polar)*Math.sin(azimuth),target.y+distance*Math.cos(polar),target.z+distance*Math.sin(polar)*Math.cos(azimuth));camera.lookAt(target)}
+updateCamera();
+// custom mobile gestures: one finger pan, two fingers zoom and rotate
+let pts=new Map(),lastMid=null,lastDist=0,lastAngle=0;
+const el=renderer.domElement;
+function groundPoint(clientX,clientY){const v=new THREE.Vector2(clientX/innerWidth*2-1,-clientY/innerHeight*2+1);const ray=new THREE.Raycaster();ray.setFromCamera(v,camera);const plane=new THREE.Plane(new THREE.Vector3(0,1,0),0);const out=new THREE.Vector3();ray.ray.intersectPlane(plane,out);return out}
+el.addEventListener('pointerdown',e=>{el.setPointerCapture(e.pointerId);pts.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pts.size===2){const a=[...pts.values()];lastMid={x:(a[0].x+a[1].x)/2,y:(a[0].y+a[1].y)/2};lastDist=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y);lastAngle=Math.atan2(a[1].y-a[0].y,a[1].x-a[0].x)}});
+el.addEventListener('pointermove',e=>{if(!pts.has(e.pointerId))return;const old=pts.get(e.pointerId);pts.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pts.size===1){const dx=e.clientX-old.x,dy=e.clientY-old.y;const scale=distance*.0015;target.x-=dx*scale*Math.cos(azimuth)-dy*scale*Math.sin(azimuth);target.z+=dx*scale*Math.sin(azimuth)+dy*scale*Math.cos(azimuth);updateCamera()}else if(pts.size===2){const a=[...pts.values()],mid={x:(a[0].x+a[1].x)/2,y:(a[0].y+a[1].y)/2},dist=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y),angle=Math.atan2(a[1].y-a[0].y,a[1].x-a[0].x);distance*=lastDist/Math.max(1,dist);azimuth+=angle-lastAngle;target.x-=(mid.x-lastMid.x)*distance*.001*Math.cos(azimuth);target.z+=(mid.x-lastMid.x)*distance*.001*Math.sin(azimuth);updateCamera();lastMid=mid;lastDist=dist;lastAngle=angle}});
+function pointerEnd(e){pts.delete(e.pointerId);if(pts.size<2){lastMid=null;lastDist=0}}
+el.addEventListener('pointerup',pointerEnd);el.addEventListener('pointercancel',pointerEnd);
+let downAt=null;el.addEventListener('pointerdown',e=>{if(pts.size===1)downAt={x:e.clientX,y:e.clientY,t:performance.now()}});
+el.addEventListener('pointerup',e=>{if(downAt&&performance.now()-downAt.t<280&&Math.hypot(e.clientX-downAt.x,e.clientY-downAt.y)<9){const ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1),camera);const hits=ray.intersectObjects(buildings,true);if(hits.length){let o=hits[0].object;while(o.parent&&!o.userData.name)o=o.parent;if(o.userData.name)selectBuilding(o)}}downAt=null});
+let cash=12,day=1,students=420,selected=null;
+const panel=document.querySelector('#panel'),title=document.querySelector('#panelTitle'),desc=document.querySelector('#panelText'),actions=document.querySelector('#panelActions');
+function toast(t){const x=document.querySelector('#toast');x.textContent=t;x.classList.add('show');setTimeout(()=>x.classList.remove('show'),1700)}
+function refresh(){document.querySelector('#cash').textContent='₹'+cash.toFixed(1)+' Cr';document.querySelector('#day').textContent=String(day).padStart(2,'0')+' / 05';document.querySelector('#students').textContent=students}
+function showPanel(t,d,buttons=[]){title.textContent=t;desc.textContent=d;actions.innerHTML='';buttons.forEach(b=>{const x=document.createElement('button');x.textContent=b.label;x.onclick=b.fn;actions.appendChild(x)});panel.classList.add('show')}
+function selectBuilding(b){selected=b;const u=b.userData;showPanel(u.name,'Level '+u.level+' · '+u.desc,[{label:'Upgrade · ₹'+(u.baseCost*.5).toFixed(1)+' Cr',fn:()=>{let cost=u.baseCost*.5;if(u.level>=3){toast('This building is already Level 3.');return}if(cash<cost){toast('Not enough cash.');return}cash-=cost;u.level++;b.scale.setScalar(1+(u.level-1)*.045);refresh();toast(u.name+' upgraded to Level '+u.level);selectBuilding(b)}},{label:'Close',fn:()=>panel.classList.remove('show')}])}
+document.querySelector('#buildBtn').onclick=()=>showPanel('Construction','Choose an available first-stage facility. The full game will have designated building plots and multiple architectural variants.',[
+{label:'Sports pavilion · ₹1.4 Cr',fn:()=>buildNew('Sports Pavilion',-34,-5,'A recreation and sports facility.',1.4)},
+{label:'Learning garden · ₹0.6 Cr',fn:()=>buildNew('Learning Garden',32,13,'Outdoor learning and relaxation space.',.6)},
+{label:'Close',fn:()=>panel.classList.remove('show')}]);
+function buildNew(name,x,z,d,cost){if(cash<cost){toast('Not enough cash.');return}cash-=cost;building(name,x,z,10,8,4,'academic',d);refresh();panel.classList.remove('show');toast(name+' constructed')}
+document.querySelector('#campusBtn').onclick=()=>showPanel('Campus overview','100-acre leased campus · 5 active buildings · 34 visible student characters. This prototype uses simplified ambient student movement.',[{label:'Centre camera',fn:()=>{target.set(0,0,0);distance=93;azimuth=.66;updateCamera();panel.classList.remove('show')}},{label:'Close',fn:()=>panel.classList.remove('show')}]);
+document.querySelector('#financeBtn').onclick=()=>showPanel('Finance','Available cash: ₹'+cash.toFixed(1)+' Cr. This is a visual prototype economy; the complete tuition, accommodation and operating-cost simulation will be added in later milestones.',[{label:'Close',fn:()=>panel.classList.remove('show')}]);
+document.querySelector('#timeBtn').onclick=()=>{day++;if(day>5){day=1;cash+=1.2;toast('New school year started · daily settlement credited')}else{cash+=.22;toast('School day completed · daily settlement credited')}refresh()};
+let clock=0;function animate(){requestAnimationFrame(animate);const dt=.016;clock+=dt;people.forEach((p,i)=>{p.phase+=dt*p.speed;p.mesh.position.x=p.origin.x+Math.sin(p.phase*.55+i)*2.8;p.mesh.position.z=p.origin.z+Math.cos(p.phase*.43+i)*2.4;p.mesh.rotation.y=Math.sin(p.phase)*.3});renderer.render(scene,camera)}animate();refresh();
+</script>
+</body></html>
